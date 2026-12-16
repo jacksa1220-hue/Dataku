@@ -279,3 +279,53 @@ const _t3=tab,_a3=absen;
 tab=function(t){_t3(t);$('t-kartu').classList.toggle('hide',t!=='kartu');if(t!=='absen')stopScan();if(t==='kartu')kartu()};
 absen=function(){_a3();terapkanStatus()};
 </script>
+<script>
+function jam24(){const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+const mnt=s=>{const [h,m]=String(s).split(':').map(Number);return h*60+m};
+const JAM_SCAN={};
+const jamDari=id=>JAM_SCAN[id]||(ABS._jam||{})[id]||'';
+const telatRec=(r,id)=>{const j=(r._jam||{})[id],m=r._mulai;return(j&&m&&r[id]==='Hadir')?Math.max(0,mnt(j)-mnt(m)):0};
+const telatLocal=id=>{const j=jamDari(id),m=ABS._mulai;return(j&&m&&ABS[id]==='Hadir')?Math.max(0,mnt(j)-mnt(m)):0};
+$('scanView').insertAdjacentHTML('beforebegin','<div class="bar"><label for="mulai" style="margin:0">Jam mulai</label><input type="time" id="mulai" style="width:auto"><span id="mulaiInfo"></span></div>');
+$('fstat').insertAdjacentHTML('beforeend','<option value="Terlambat">Terlambat</option>');
+tangani=function(raw){
+  const kode=n(raw);if(!kode)return;const now=Date.now();if(kode===lastCode&&now-lastT<3000)return;lastCode=kode;lastT=now;
+  const s=SANTRI.find(x=>n(x.induk)===kode);
+  if(!s){bunyi(false);logScan(`✖ Tidak dikenal: ${String(raw).slice(0,30)}`,'lg-no');return}
+  const ket=`${s.nama} (${s.kelompok} · ${s.kelas})`;
+  if(ABS[s.id]==='Hadir'){bunyi(false);logScan(`• ${ket} sudah tercatat hadir${jamDari(s.id)?' pukul '+jamDari(s.id):''}`,'lg-dup');return}
+  const tg=$('ad').value;
+  if(SCAN_T&&SCAN_T!==tg&&Object.keys(SCANNED).length)simpanScan();
+  SCAN_T=tg;const lama=ABS[s.id],j=jam24();ABS[s.id]='Hadir';SCANNED[s.id]='Hadir';JAM_SCAN[s.id]=j;(ABS._jam=ABS._jam||{})[s.id]=j;
+  const L=telatLocal(s.id);bunyi(true);
+  logScan(`✔ ${ket} hadir ${j}${L?` — TERLAMBAT ${L} menit`:''}${lama?` (sebelumnya ${lama})`:''}`,L?'lg-dup':'lg-ok');absen();jadwalSimpan()};
+flush=async function(t,map){const jam={};Object.keys(map).forEach(i=>{if(JAM_SCAN[i])jam[i]=JAM_SCAN[i]});
+  const cur=((await api('GET',`absensi?from=${t}&to=${t}`)).data[t])||{};
+  const merged={...cur,...map};merged._jam={...(cur._jam||{}),...jam};
+  await api('PUT','absensi',{tanggal:t,data:merged});
+  Object.keys(jam).forEach(i=>{if(JAM_SCAN[i]===jam[i])delete JAM_SCAN[i]});return merged};
+terapkanStatus=function(){const f=$('fstat').value;document.querySelectorAll('#absl .ab').forEach(r=>{const b=r.querySelector('[data-i]');if(!b)return;const id=b.dataset.i,s=ABS[id]||'Belum';r.style.display=(!f||f===s||(f==='Terlambat'&&telatLocal(id)>0))?'':'none'})};
+$('fstat').addEventListener('change',()=>terapkanStatus());
+const _a4=absen;
+absen=function(){_a4();
+  if(document.activeElement!==$('mulai'))$('mulai').value=ABS._mulai||'';
+  document.querySelectorAll('#absl .ab').forEach(r=>{const b=r.querySelector('[data-i]');if(!b)return;const id=b.dataset.i,j=jamDari(id);
+    if(ABS[id]==='Hadir'&&j){const L=telatLocal(id),sm=document.createElement('small');sm.textContent=`Hadir ${j}`+(L?` · terlambat ${L} menit`:'');if(L)sm.style.color='#b3261e';r.firstElementChild.appendChild(sm)}});
+  terapkanStatus();$('mulaiInfo').textContent=ABS._mulai?'':'← isi jam mulai agar keterlambatan terhitung'};
+async function simpanMulai(){const t=$('ad').value,v=$('mulai').value;
+  try{const cur=((await api('GET',`absensi?from=${t}&to=${t}`)).data[t])||{};const m={...cur};if(v)m._mulai=v;else delete m._mulai;
+    await api('PUT','absensi',{tanggal:t,data:m});$('simpanStatus').textContent='Jam mulai tersimpan'}
+  catch{pesan('Gagal menyimpan jam mulai.',false)}}
+$('mulai').addEventListener('change',()=>{if($('mulai').value)ABS._mulai=$('mulai').value;else delete ABS._mulai;simpanMulai();absen()});
+const hr=document.querySelector('#t-rekap thead tr');if(hr){const th=document.createElement('th');th.textContent='Terlambat';hr.insertBefore(th,hr.lastElementChild)}
+rekap=function(){const tg=Object.keys(RNG).sort(),L=lihat();$('rj').textContent=`${tg.length} pertemuan`;
+  REK=L.map(s=>{const c={Hadir:0,Izin:0,Sakit:0,Alpa:0};let tl=0,tm=0;
+    tg.forEach(d=>{const r=RNG[d]||{},v=r[s.id];if(v in c)c[v]++;const m=telatRec(r,s.id);if(m>0){tl++;tm+=m}});
+    return{s,c,tl,tm,p:tg.length?Math.round(c.Hadir/tg.length*100):0}});
+  $('rb').innerHTML=REK.length?REK.map(r=>`<tr><td>${esc(r.s.nama)}</td><td>${esc(r.s.kelompok)}</td><td>${esc(r.s.kelas)}</td><td>${r.c.Hadir}</td><td>${r.c.Izin}</td><td>${r.c.Sakit}</td><td>${r.c.Alpa}</td><td>${r.tl?r.tl+'x ('+r.tm+' mnt)':'-'}</td><td>${r.p}%</td></tr>`).join(''):'<tr><td colspan="9">Tidak ada data.</td></tr>'};
+$('unR').onclick=()=>unduh('rekap-absensi',['Nomor Induk','Nama','Kelompok','Kelas','Hadir','Izin','Sakit','Alpa','Terlambat (kali)','Total menit terlambat','% Hadir'],
+  REK.map(r=>[tk(r.s.induk),sel(r.s.nama),sel(r.s.kelompok),sel(r.s.kelas),sel(r.c.Hadir),sel(r.c.Izin),sel(r.c.Sakit),sel(r.c.Alpa),sel(r.tl),sel(r.tm),sel(r.p)]));
+$('unD').onclick=()=>{const rows=[];Object.keys(RNG).sort().forEach(d=>lihat().forEach(s=>{const r=RNG[d]||{},v=r[s.id];
+  if(v)rows.push([sel(d),tk(s.induk),sel(s.nama),sel(s.kelompok),sel(s.desa),sel(s.kelas),sel(v),sel((r._jam||{})[s.id]||''),sel(telatRec(r,s.id)||'')])}));
+  unduh('absensi-detail',['Tanggal','Nomor Induk','Nama','Kelompok','Desa','Kelas','Status','Jam Hadir','Menit Terlambat'],rows)};
+</script>
