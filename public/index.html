@@ -204,3 +204,78 @@ api=async function(m,p,b){const j=await _api(m,p,b);
   if(p==='login'){document.body.classList.add(j.role);if(j.role==='guru')tab('absen')}
   return j};
 </script>
+<style>
+.sc{border:2px dashed var(--b7);border-radius:12px;padding:12px;margin:10px 0;background:#f4f8fd}
+.sc .bar>*{width:auto}.sc input{max-width:210px}
+#vid{width:100%;max-width:420px;border-radius:10px;background:#000;display:block;margin:8px auto}
+#scanLog div{padding:4px 0;border-top:1px solid #e3ecf5;font-size:.9rem}
+.lg-ok{color:#1e7a44}.lg-dup{color:#8a6d00}.lg-no{color:#b3261e}
+#kartuGrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.kartu{display:flex;gap:10px;align-items:center;border:1.5px solid var(--b9);border-radius:10px;padding:10px;background:#fff;break-inside:avoid}
+.kartu .qr{width:110px;flex:none}.kartu .qr svg{width:100%;height:auto;display:block}
+.kartu .kt{display:flex;flex-direction:column;min-width:0;font-size:.85rem}.kartu .kt b{font-size:.95rem;word-break:break-word}
+@media(max-width:600px){#kartuGrid{grid-template-columns:1fr}}
+@media print{header,.tabs,#app>.card,#msg,.noprint,#app>section:not(#t-kartu){display:none!important}
+body{background:none}main{padding:0;max-width:none}#kartuGrid{grid-template-columns:repeat(2,1fr);gap:6mm}.kartu{height:55mm;border-radius:3mm}.kartu .qr{width:36mm}}
+</style>
+<script>
+$('keluar').insertAdjacentHTML('beforebegin','<button data-t="kartu" class="adm">Kartu Barcode</button>');
+$('ringkas').insertAdjacentHTML('beforebegin',`<div class="sc"><div class="bar"><button type="button" id="btnScan">📷 Scan barcode</button><input id="manual" placeholder="atau ketik nomor induk"><button type="button" class="alt" id="btnManual">Catat hadir</button></div>
+<div class="bar"><label for="fstat" style="margin:0">Tampilkan</label><select id="fstat" style="width:auto"><option value="">Semua santri</option><option value="Belum">Belum dicatat</option><option>Hadir</option><option>Izin</option><option>Sakit</option><option>Alpa</option></select><span id="simpanStatus"></span></div>
+<div id="scanView" class="hide"><video id="vid" playsinline muted></video><canvas id="cv" class="hide"></canvas><div class="bar"><button type="button" class="alt" id="btnStop">Tutup kamera</button><span id="scanMsg"></span></div></div><div id="scanLog"></div></div>`);
+$('app').insertAdjacentHTML('beforeend',`<section id="t-kartu" class="hide"><div class="card noprint"><div class="bar"><h2 style="margin:0">Kartu barcode santri</h2><button type="button" id="btnCetak">Cetak kartu</button></div><p>Kartu dibuat untuk santri yang tampil sesuai filter di atas. Isi barcode = nomor induk.</p></div><div id="kartuGrid"></div></section>`);
+let stream=null,scanning=false,detector=null,lastCode='',lastT=0,saveT=null,AUDIO=null,SCAN_T='';const SCANNED={};
+const jamNow=()=>new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
+function muatLib(url,cek){return new Promise((ok,gagal)=>{if(cek())return ok();const s=document.createElement('script');s.src=url;s.onload=ok;s.onerror=()=>gagal(new Error('gagal'));document.head.appendChild(s)})}
+function bunyi(ok){try{AUDIO=AUDIO||new(window.AudioContext||window.webkitAudioContext)();const o=AUDIO.createOscillator(),g=AUDIO.createGain();o.frequency.value=ok?880:220;g.gain.value=.15;o.connect(g);g.connect(AUDIO.destination);o.start();o.stop(AUDIO.currentTime+(ok?.12:.3))}catch{}if(navigator.vibrate)navigator.vibrate(ok?60:[100,60,100])}
+function logScan(t,c){const d=document.createElement('div');d.className=c;d.textContent=t;$('scanLog').prepend(d);while($('scanLog').children.length>8)$('scanLog').lastChild.remove()}
+async function flush(t,map){const cur=((await api('GET',`absensi?from=${t}&to=${t}`)).data[t])||{};const merged={...cur,...map};await api('PUT','absensi',{tanggal:t,data:merged});return merged}
+function jadwalSimpan(){$('simpanStatus').textContent='Menyimpan…';clearTimeout(saveT);saveT=setTimeout(simpanScan,2500)}
+async function simpanScan(){clearTimeout(saveT);const ids=Object.keys(SCANNED);if(!ids.length)return;const t=SCAN_T,map={...SCANNED};
+  try{const merged=await flush(t,map);ids.forEach(i=>delete SCANNED[i]);if($('ad').value===t){ABS={...merged,...SCANNED};absen()}$('simpanStatus').textContent='Tersimpan '+jamNow()}
+  catch(e){$('simpanStatus').textContent='Gagal menyimpan, mencoba lagi…';saveT=setTimeout(simpanScan,5000)}}
+function tangani(raw){
+  const kode=n(raw);if(!kode)return;const now=Date.now();if(kode===lastCode&&now-lastT<3000)return;lastCode=kode;lastT=now;
+  const s=SANTRI.find(x=>n(x.induk)===kode);
+  if(!s){bunyi(false);logScan(`✖ Tidak dikenal: ${String(raw).slice(0,30)}`,'lg-no');return}
+  const ket=`${s.nama} (${s.kelompok} · ${s.kelas})`;
+  if(ABS[s.id]==='Hadir'){bunyi(false);logScan(`• ${ket} sudah tercatat hadir`,'lg-dup');return}
+  const tg=$('ad').value;
+  if(SCAN_T&&SCAN_T!==tg&&Object.keys(SCANNED).length)simpanScan();
+  SCAN_T=tg;const lama=ABS[s.id];ABS[s.id]='Hadir';SCANNED[s.id]='Hadir';bunyi(true);
+  logScan(`✔ ${ket} hadir ${jamNow()}${lama?` (sebelumnya ${lama})`:''}`,'lg-ok');absen();jadwalSimpan()}
+async function loop(){
+  if(!scanning)return;const v=$('vid');
+  if(v.readyState>=2){try{let code=null;
+    if(detector){const r=await detector.detect(v);if(r.length)code=r[0].rawValue}
+    else if(window.jsQR){const c=$('cv'),x=c.getContext('2d',{willReadFrequently:true});c.width=v.videoWidth;c.height=v.videoHeight;x.drawImage(v,0,0);const d=x.getImageData(0,0,c.width,c.height),r=jsQR(d.data,d.width,d.height);if(r)code=r.data}
+    if(code)tangani(code)}catch(e){}}
+  setTimeout(loop,detector?150:250)}
+function stopScan(){scanning=false;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('scanView').classList.add('hide');simpanScan()}
+$('btnScan').onclick=async()=>{
+  if(scanning)return;if(!$('ad').value){pesan('Pilih tanggal dulu.',false);return}
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false})}
+  catch{pesan('Kamera tidak bisa dibuka. Izinkan akses kamera, atau ketik nomor induk di kolom manual.',false);return}
+  detector=null;
+  if('BarcodeDetector' in window){try{const fm=await BarcodeDetector.getSupportedFormats(),w=['qr_code','code_128','code_39','ean_13','ean_8','itf','codabar','upc_a'].filter(f=>fm.includes(f));if(w.length)detector=new BarcodeDetector({formats:w})}catch{}}
+  if(!detector){try{await muatLib('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js',()=>window.jsQR)}catch{pesan('Pemindai cadangan gagal dimuat. Gunakan kolom nomor induk.',false)}}
+  const v=$('vid');v.srcObject=stream;await v.play();$('scanView').classList.remove('hide');scanning=true;
+  $('scanMsg').textContent='Tanggal: '+tgl($('ad').value)+($('ad').value!==hari()?' (bukan hari ini!)':'');loop()};
+$('btnStop').onclick=stopScan;
+$('btnManual').onclick=()=>{lastCode='';tangani($('manual').value);$('manual').value=''};
+$('manual').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('btnManual').click()}});
+function terapkanStatus(){const f=$('fstat').value;document.querySelectorAll('#absl .ab').forEach(r=>{const b=r.querySelector('[data-i]');if(!b)return;const s=ABS[b.dataset.i]||'Belum';r.style.display=(!f||f===s)?'':'none'})}
+$('fstat').addEventListener('change',terapkanStatus);
+function qrSvg(text){const qr=qrcode(0,'M');qr.addData(String(text));qr.make();const m=qr.getModuleCount();let d='';
+  for(let r=0;r<m;r++)for(let c=0;c<m;c++)if(qr.isDark(r,c))d+=`M${c} ${r}h1v1h-1z`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${m+4} ${m+4}" shape-rendering="crispEdges"><rect x="-2" y="-2" width="${m+4}" height="${m+4}" fill="#fff"/><path d="${d}"/></svg>`}
+async function kartu(){const g=$('kartuGrid');g.innerHTML='<p>Memuat…</p>';
+  try{await muatLib('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js',()=>window.qrcode)}catch{g.innerHTML='<p>Pustaka QR gagal dimuat. Periksa koneksi internet lalu buka tab ini lagi.</p>';return}
+  const L=lihat();g.innerHTML=L.length?L.map(s=>`<div class="kartu"><div class="qr">${qrSvg(s.induk)}</div><div class="kt"><b>${esc(s.nama)}</b><span>No. Induk: ${esc(s.induk)}</span><span>${esc(s.kelompok)} · ${esc(s.desa)}</span><span>Kelas: ${esc(s.kelas)}</span></div></div>`).join(''):'<p>Belum ada santri.</p>'}
+$('btnCetak').onclick=()=>window.print();
+['fk','fd','fl'].forEach(i=>$(i).addEventListener('change',()=>{if(!$('t-kartu').classList.contains('hide'))kartu()}));
+$('fq').addEventListener('input',()=>{if(!$('t-kartu').classList.contains('hide'))kartu()});
+const _t3=tab,_a3=absen;
+tab=function(t){_t3(t);$('t-kartu').classList.toggle('hide',t!=='kartu');if(t!=='absen')stopScan();if(t==='kartu')kartu()};
+absen=function(){_a3();terapkanStatus()};
+</script>
