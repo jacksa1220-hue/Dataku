@@ -69,7 +69,7 @@ export default async (req) => {
       const tgl = T(b.tanggal, 10);
       if (!TGL.test(tgl)) return json({ error: "Tanggal tidak valid." }, 400);
       const bersih = {};
-      for (const [id, v] of Object.entries(b.data || {})) if (STATUS.includes(v)) bersih[T(id, 60)] = v;
+      for (const [id, v] of Object.entries(b.data || {})) { if (id === "_jam" && v && typeof v === "object") { const jam = {}; for (const [k, w] of Object.entries(v)) if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(w))) jam[T(k, 60)] = String(w); if (Object.keys(jam).length) bersih._jam = jam; } else if (id === "_mulai") { if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v))) bersih._mulai = String(v); } else if (STATUS.includes(v)) bersih[T(id, 60)] = v; }
       await A.setJSON(tgl, bersih);
       return json({ ok: true });
     }
