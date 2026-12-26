@@ -329,3 +329,7 @@ $('unD').onclick=()=>{const rows=[];Object.keys(RNG).sort().forEach(d=>lihat().f
   if(v)rows.push([sel(d),tk(s.induk),sel(s.nama),sel(s.kelompok),sel(s.desa),sel(s.kelas),sel(v),sel((r._jam||{})[s.id]||''),sel(telatRec(r,s.id)||'')])}));
   unduh('absensi-detail',['Tanggal','Nomor Induk','Nama','Kelompok','Desa','Kelas','Status','Jam Hadir','Menit Terlambat'],rows)};
 </script>
+<script>
+try{const p=sessionStorage.getItem('tpa_pw');if(p&&document.getElementById('login')){document.getElementById('pw').value=p;document.getElementById('flogin').requestSubmit()}}catch{}
+document.getElementById('keluar').insertAdjacentHTML('beforebegin','<button class="alt" onclick="location.href=\'/dashboard.html\'">Dashboard</button>');
+</script>
